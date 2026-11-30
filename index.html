@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>3D Phone Studio - 视频手机样机</title>
+    <link rel="stylesheet" href="/src/style.css"/>
+</head>
+<body>
+<div id="app">
+    <div id="scene"></div>
+
+    <header class="topbar">
+        <h1>3D Phone Studio</h1>
+        <span class="hint">拖拽旋转 · 滚轮缩放 · 直接把视频文件拖进页面</span>
+    </header>
+
+    <div id="status" class="status"></div>
+
+    <footer class="toolbar">
+        <div class="group">
+            <label class="btn primary">
+                上传视频
+                <input id="video-input" type="file" accept="video/*" hidden/>
+            </label>
+            <button id="play-btn" class="btn" disabled>暂停</button>
+            <button id="sound-btn" class="btn" disabled>声音开</button>
+        </div>
+        <div class="group">
+            <button id="galaxy-btn" class="btn active">三星 Galaxy</button>
+            <button id="iphone-btn" class="btn">iPhone</button>
+        </div>
+        <div class="group">
+            <button id="portrait-btn" class="btn active">竖屏 9:16</button>
+            <button id="landscape-btn" class="btn">宽屏 16:9</button>
+        </div>
+        <div class="group">
+            <button id="rotate-btn" class="btn">自动旋转</button>
+            <button id="reset-btn" class="btn">重置视角</button>
+        </div>
+        <div class="group">
+            <button id="export-btn" class="btn">导出 PNG</button>
+            <button id="export-video-btn" class="btn primary" disabled>导出 MP4</button>
+        </div>
+    </footer>
+</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

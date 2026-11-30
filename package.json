@@ -1,0 +1,20 @@
+{
+  "name": "promotional-video",
+  "version": "1.0.0",
+  "description": "3D phone mockup with video screen, powered by Three.js",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.170.0",
+    "typescript": "^5.5.3",
+    "vite": "^5.4.0"
+  },
+  "private": true
+}
