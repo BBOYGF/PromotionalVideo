@@ -9,3 +9,7 @@ yarn-error.log*
 .pnp.js
 
 .vscode/*
+/.idea/
+/package-lock.json
+/dist/
+/node_modules/
