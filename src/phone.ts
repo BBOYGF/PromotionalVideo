@@ -22,6 +22,8 @@ export interface PhoneModel {
     group: THREE.Group;
     /** 给屏幕换贴图；contentAspect 传入视频宽高比时按 contain 完整显示（留黑边，不裁切） */
     setScreenTexture: (texture: THREE.Texture, contentAspect?: number) => void;
+    /** 浅色背景使用深色投影，深色背景使用低亮度灰色投影 */
+    setShadowTone: (lightBackground: boolean) => void;
 }
 
 /** 圆角矩形 Shape（居中于原点） */
@@ -99,25 +101,42 @@ function createPlaceholderTexture(): THREE.CanvasTexture {
     return texture;
 }
 
-/** 玻璃斜向高光：Canvas 对角渐变亮带，模拟环境光在屏幕上的反射（产品渲染常用的扫光手法） */
-function createSheenTexture(): THREE.CanvasTexture {
+/** 圆角金属描边：只保留外圈，不遮挡屏幕内容 */
+function roundedRectRing(w: number, h: number, r: number, border: number): THREE.ShapeGeometry {
+    const shape = roundedRectShape(w, h, r);
+    shape.holes.push(roundedRectShape(w - border * 2, h - border * 2, Math.max(0.01, r - border)));
+    return new THREE.ShapeGeometry(shape, 48);
+}
+
+/** 柔和落影：宽阴影模拟环境遮挡，窄阴影让机身与地面保持贴合感 */
+function createShadowTexture(w: number, h: number): THREE.CanvasTexture {
+    const padding = 1;
+    const scale = Math.min(128, 2048 / (w + padding * 2), 2048 / (h + padding * 2));
     const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 1024;
+    canvas.width = Math.round((w + padding * 2) * scale);
+    canvas.height = Math.round((h + padding * 2) * scale);
     const ctx = canvas.getContext('2d')!;
-    // 左上 -> 右下对角渐变：顶部微光 + 一条主亮带 + 一条细亮线
-    const grad = ctx.createLinearGradient(0, 0, 512, 1024);
-    grad.addColorStop(0, 'rgba(255,255,255,0.14)'); // 左上角环境微光
-    grad.addColorStop(0.2, 'rgba(255,255,255,0.03)');
-    grad.addColorStop(0.34, 'rgba(255,255,255,0)');
-    grad.addColorStop(0.44, 'rgba(255,255,255,0.12)'); // 主亮带
-    grad.addColorStop(0.5, 'rgba(255,255,255,0.03)');
-    grad.addColorStop(0.55, 'rgba(255,255,255,0.08)'); // 次级细亮线
-    grad.addColorStop(0.62, 'rgba(255,255,255,0)');
-    grad.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 512, 1024);
-    return new THREE.CanvasTexture(canvas);
+
+    const drawShadow = (offsetX: number, offsetY: number, blur: number, alpha: number): void => {
+        const x = (padding + offsetX) * scale;
+        const y = (padding + offsetY) * scale;
+        const width = w * scale;
+        const height = h * scale;
+        const radius = Math.min(w, h) * 0.09 * scale;
+        ctx.filter = `blur(${blur * scale}px)`;
+        ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+        ctx.beginPath();
+        ctx.roundRect(x, y, width, height, radius);
+        ctx.fill();
+    };
+
+    // 黑底下使用极低亮度的中性灰呈现柔影，同时保留右重、下重的投射方向。
+    drawShadow(0.24, 0.3, 0.38, 0.3);
+    drawShadow(0.08, 0.1, 0.1, 0.18);
+    ctx.filter = 'none';
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
 }
 
 /**
@@ -137,9 +156,10 @@ export function createPhone(options: CreatePhoneOptions = {}): PhoneModel {
 
     // ---------- 材质 ----------
     const frameMat = new THREE.MeshStandardMaterial({
-        color: 0x0b0b0d, // 亮黑金属边框
+        color: 0x24262b, // 深灰金属边框，保留足够暗部以衬托边缘高光
         metalness: 1.0,
-        roughness: 0.32,
+        roughness: 0.24,
+        envMapIntensity: 1.6,
     });
     const backMat = new THREE.MeshPhysicalMaterial({
         color: 0x2b2d33,
@@ -159,7 +179,19 @@ export function createPhone(options: CreatePhoneOptions = {}): PhoneModel {
         toneMapped: false, // 屏幕内容保持原始亮度，不受光照影响
     });
 
-    // ---------- 机身 / 背板 ----------
+    // ---------- 柔和投影 / 机身 / 背板 ----------
+    const shadow = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: createShadowTexture(W, H),
+        color: 0x858b96,
+        transparent: true,
+        opacity: 0.48,
+        depthWrite: false,
+        toneMapped: false,
+    }));
+    shadow.position.set(0.08, -0.08, -halfD - 0.3);
+    shadow.scale.set(W + 2, H + 2, 1);
+    group.add(shadow);
+
     const frame = new THREE.Mesh(slab(W, H, R, D, 0.05), frameMat);
     frame.castShadow = true;
     group.add(frame);
@@ -209,18 +241,20 @@ export function createPhone(options: CreatePhoneOptions = {}): PhoneModel {
     glass.position.z = halfD + 0.009;
     group.add(glass);
 
-    // 斜向高光带（玻璃扫光），让视频画面也有真实的光照反射质感
-    const sheen = new THREE.Mesh(
-        flatRoundedRect(W - 0.04, H - 0.04, R - 0.02),
-        new THREE.MeshBasicMaterial({
-            map: createSheenTexture(),
-            transparent: true,
-            depthWrite: false,
-            toneMapped: false,
+    // 抛光金属外圈：窄而连续的轮廓高光，正对屏幕时也能看见
+    const polishedRim = new THREE.Mesh(
+        roundedRectRing(W - 0.008, H - 0.008, Math.max(0.01, R - 0.004), 0.026),
+        new THREE.MeshPhysicalMaterial({
+            color: 0x8d9097,
+            metalness: 1,
+            roughness: 0.18,
+            clearcoat: 1,
+            clearcoatRoughness: 0.08,
+            envMapIntensity: 2.2,
         }),
     );
-    sheen.position.z = halfD + 0.01;
-    group.add(sheen);
+    polishedRim.position.z = halfD + 0.011;
+    group.add(polishedRim);
 
     // ---------- 前摄 ----------
     if (style === 'galaxy') {
@@ -418,5 +452,10 @@ export function createPhone(options: CreatePhoneOptions = {}): PhoneModel {
         old?.dispose();
     }
 
-    return {group, setScreenTexture};
+    function setShadowTone(lightBackground: boolean): void {
+        shadow.material.color.set(lightBackground ? 0x000000 : 0x858b96);
+        shadow.material.opacity = lightBackground ? 0.56 : 0.48;
+    }
+
+    return {group, setScreenTexture, setShadowTone};
 }

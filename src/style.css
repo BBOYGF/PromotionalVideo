@@ -65,6 +65,14 @@ body,
     color: rgba(255, 255, 255, 0.45);
 }
 
+#app.light-background .topbar h1 {
+    color: #17191d;
+}
+
+#app.light-background .topbar .hint {
+    color: rgba(23, 25, 29, 0.55);
+}
+
 .toolbar {
     position: absolute;
     bottom: 24px;
@@ -81,6 +89,15 @@ body,
     border: 1px solid rgba(255, 255, 255, 0.12);
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
+}
+
+#app.light-background .toolbar {
+    background: rgba(18, 20, 26, 0.84);
+    border-color: rgba(255, 255, 255, 0.16);
+}
+
+#app.light-background .status {
+    color: #365fbd;
 }
 
 .group {

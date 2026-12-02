@@ -18,6 +18,10 @@ const exportBtn = document.getElementById('export-btn') as HTMLButtonElement;
 const exportVideoBtn = document.getElementById('export-video-btn') as HTMLButtonElement;
 const galaxyBtn = document.getElementById('galaxy-btn') as HTMLButtonElement;
 const iphoneBtn = document.getElementById('iphone-btn') as HTMLButtonElement;
+const backgroundBlackBtn = document.getElementById('background-black-btn') as HTMLButtonElement;
+const backgroundWhiteBtn = document.getElementById('background-white-btn') as HTMLButtonElement;
+const backgroundImageBtn = document.getElementById('background-image-btn') as HTMLLabelElement;
+const backgroundInput = document.getElementById('background-input') as HTMLInputElement;
 
 // ---------- 渲染器 ----------
 const renderer = new THREE.WebGLRenderer({
@@ -32,7 +36,14 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 container.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x000000); // 纯黑背景，导出视频/图片同为黑底
+scene.background = new THREE.Color(0x000000); // 默认纯黑背景，导出与预览一致
+
+type BackgroundMode = 'black' | 'white' | 'image';
+let backgroundMode: BackgroundMode = 'black';
+let backgroundTexture: THREE.Texture | null = null;
+let backgroundImageAspect = 1;
+let backgroundIsLight = false;
+let backgroundLoadId = 0;
 
 const camera = new THREE.PerspectiveCamera(35, 9 / 16, 0.1, 100);
 const CAMERA_HOME = new THREE.Vector3(0, 0, 13); // 正对手机，居中
@@ -64,7 +75,7 @@ phone.group.rotation.set(0, INITIAL_ROTATION_Y, 0);
 /** 释放旧手机的 GPU 资源 */
 function disposeGroup(root: THREE.Object3D): void {
     root.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
+        if (obj instanceof THREE.Mesh || obj instanceof THREE.Sprite) {
             obj.geometry.dispose();
             const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
             for (const m of materials) {
@@ -85,6 +96,7 @@ function rebuildPhone(): void {
     disposeGroup(phone.group);
     phone = createPhone({videoAspect: currentVideoAspect, style: phoneStyle});
     phone.group.rotation.set(0, rotationY, 0);
+    phone.setShadowTone(backgroundIsLight);
     scene.add(phone.group);
 }
 
@@ -94,6 +106,100 @@ function applyVideoTexture(): void {
     const texture = new THREE.VideoTexture(currentVideo);
     phone.setScreenTexture(texture, currentVideoAspect);
 }
+
+// ---------- 背景（黑色 / 白色 / 自定义图片） ----------
+function updateBackgroundButtons(): void {
+    backgroundBlackBtn.classList.toggle('active', backgroundMode === 'black');
+    backgroundWhiteBtn.classList.toggle('active', backgroundMode === 'white');
+    backgroundImageBtn.classList.toggle('active', backgroundMode === 'image');
+    app.classList.toggle('light-background', backgroundIsLight);
+}
+
+/** 图片按 cover 铺满输出画面，居中裁切多余部分，不拉伸变形 */
+function updateBackgroundTexture(): void {
+    if (!backgroundTexture || backgroundMode !== 'image') return;
+    const outputAspect = camera.aspect;
+    if (backgroundImageAspect > outputAspect) {
+        backgroundTexture.repeat.set(outputAspect / backgroundImageAspect, 1);
+        backgroundTexture.offset.set((1 - backgroundTexture.repeat.x) / 2, 0);
+    } else {
+        backgroundTexture.repeat.set(1, backgroundImageAspect / outputAspect);
+        backgroundTexture.offset.set(0, (1 - backgroundTexture.repeat.y) / 2);
+    }
+    backgroundTexture.updateMatrix();
+}
+
+function setSolidBackground(mode: 'black' | 'white'): void {
+    if (isExporting) return;
+    backgroundLoadId++; // 让尚未完成的图片加载失效
+    backgroundMode = mode;
+    backgroundIsLight = mode === 'white';
+    scene.background = new THREE.Color(mode === 'white' ? 0xffffff : 0x000000);
+    phone.setShadowTone(backgroundIsLight);
+    updateBackgroundButtons();
+}
+
+/** 采样图片平均亮度，让投影在浅色图片上使用深色、深色图片上使用浅灰色 */
+function imageAppearsLight(image: HTMLImageElement): boolean {
+    const canvas = document.createElement('canvas');
+    canvas.width = 32;
+    canvas.height = 32;
+    const ctx = canvas.getContext('2d', {willReadFrequently: true});
+    if (!ctx) return false;
+    ctx.drawImage(image, 0, 0, 32, 32);
+    const pixels = ctx.getImageData(0, 0, 32, 32).data;
+    let luminance = 0;
+    let weight = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+        const alpha = pixels[i + 3] / 255;
+        if (alpha === 0) continue;
+        luminance += (0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2]) / 255 * alpha;
+        weight += alpha;
+    }
+    return weight > 0 && luminance / weight > 0.55;
+}
+
+function loadBackground(file: File): void {
+    if (isExporting) return;
+    if (!file.type.startsWith('image/')) {
+        alert('请选择 JPG、PNG、WebP 等图片文件');
+        return;
+    }
+
+    const loadId = ++backgroundLoadId;
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => {
+        URL.revokeObjectURL(url);
+        if (loadId !== backgroundLoadId) return;
+
+        const texture = new THREE.Texture(image);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.needsUpdate = true;
+        backgroundTexture?.dispose();
+        backgroundTexture = texture;
+        backgroundImageAspect = image.naturalWidth / image.naturalHeight;
+        backgroundMode = 'image';
+        backgroundIsLight = imageAppearsLight(image);
+        scene.background = texture;
+        phone.setShadowTone(backgroundIsLight);
+        updateBackgroundTexture();
+        updateBackgroundButtons();
+    };
+    image.onerror = () => {
+        URL.revokeObjectURL(url);
+        if (loadId === backgroundLoadId) alert('背景图片加载失败，请换一张图片重试');
+    };
+    image.src = url;
+}
+
+backgroundBlackBtn.addEventListener('click', () => setSolidBackground('black'));
+backgroundWhiteBtn.addEventListener('click', () => setSolidBackground('white'));
+backgroundInput.addEventListener('change', () => {
+    const file = backgroundInput.files?.[0];
+    if (file) loadBackground(file);
+    backgroundInput.value = '';
+});
 
 // ---------- 机型切换（三星 / iPhone） ----------
 function setPhoneStyle(style: PhoneStyle): void {
@@ -147,6 +253,7 @@ function layout(): void {
         camera.aspect = ratio;
         camera.updateProjectionMatrix();
     }
+    updateBackgroundTexture();
 }
 
 function setAspectMode(mode: AspectMode): void {
@@ -352,6 +459,7 @@ async function startExport(): Promise<void> {
     renderer.setSize(outW, outH, false);
     camera.aspect = outW / outH;
     camera.updateProjectionMatrix();
+    updateBackgroundTexture();
 
     // 保证导出带声音：恢复音轨上下文并取消静音
     if (audioCtx?.state === 'suspended') await audioCtx.resume();
